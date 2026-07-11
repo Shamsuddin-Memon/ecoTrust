@@ -1,0 +1,56 @@
+services:
+  mongo:
+    image: mongo:7
+    container_name: ecotrust-mongo
+    restart: unless-stopped
+    volumes:
+      - mongo-data:/data/db
+    # expose only if you want to inspect the DB from the host:
+    ports:
+      - "27017:27017"
+
+  ai-service:
+    build: ./ai-service
+    container_name: ecotrust-ai
+    restart: unless-stopped
+    environment:
+      - AI_ENGINE=auto
+    ports:
+      - "8001:8001"
+
+  backend:
+    build: ./backend
+    container_name: ecotrust-api
+    restart: unless-stopped
+    depends_on:
+      - mongo
+      - ai-service
+    environment:
+      - PORT=5000
+      - MONGO_URI=mongodb://mongo:27017/ecotrust
+      - AI_SERVICE_URL=http://ai-service:8001
+      - JWT_SECRET=${JWT_SECRET:-ecotrust-university-demo-secret}
+      - CLIENT_URL=http://localhost:3000
+      - AUTO_VERIFY=true
+      - SEED_ON_START=true
+      - GOOGLE_CLIENT_ID=${GOOGLE_CLIENT_ID:-}
+    volumes:
+      - uploads:/app/uploads
+    ports:
+      - "5000:5000"
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        VITE_GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+    container_name: ecotrust-web
+    restart: unless-stopped
+    depends_on:
+      - backend
+    ports:
+      - "3000:80"
+
+volumes:
+  mongo-data:
+  uploads:
