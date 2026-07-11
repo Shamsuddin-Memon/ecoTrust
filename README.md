@@ -33,6 +33,9 @@ Shamsuddin Memon, Hifza Shafqat, Aleena Akhtar, supervised by Mr. Safi Ullah).
 | `ai-service/`| Python 3.11, FastAPI, OpenCV, scikit-learn  | 8001 |
 | database     | MongoDB 7                                   | 27017 |
 
+> **Deep dive:** a full plain-language explanation of the AI is in
+> [HOW_AI_WORKS.md](HOW_AI_WORKS.md).
+
 ### The AI verification engine
 
 Two models, trained/calibrated on real Kaggle datasets:
