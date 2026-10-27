@@ -4,6 +4,7 @@ export default function ProjectCard({ project }) {
   const pct = Math.min(100, Math.round(((project.raised || 0) / project.targetFunding) * 100));
   return (
     <div className="project-card">
+      <div className="cover" />
       <div className="body">
         <div className="flex between">
           <h3>{project.title}</h3>
@@ -17,9 +18,9 @@ export default function ProjectCard({ project }) {
         <div>
           <div className="flex between small">
             <span><b>PKR {(project.raised || 0).toLocaleString()}</b> raised</span>
-            <span className="muted">target PKR {project.targetFunding.toLocaleString()}</span>
+            <span className="muted">{pct}% of PKR {project.targetFunding.toLocaleString()}</span>
           </div>
-          <div className="progress mt1" style={{ marginTop: 6 }}><div style={{ width: `${pct}%` }} /></div>
+          <div className="progress" style={{ marginTop: 6 }}><div style={{ width: `${pct}%` }} /></div>
         </div>
         <div className="flex between mt1">
           <span className="small muted">{new Date(project.createdAt).toLocaleDateString()}</span>

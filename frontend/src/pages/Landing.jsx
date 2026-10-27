@@ -17,7 +17,7 @@ export default function Landing() {
   return (
     <div className="landing">
       <header className="landing-nav">
-        <div className="brand">🌳 EcoTrust</div>
+        <div className="brand"><span className="leaf">🌳</span> EcoTrust</div>
         <div className="flex">
           <a href="#how">How it works</a>
           <a href="#features">Features</a>
@@ -28,13 +28,14 @@ export default function Landing() {
 
       <section className="landing-hero">
         <div className="landing-hero-inner">
+          <div className="eyebrow">🤖 AI-verified · 📍 Geo-tagged · 🔍 Fraud-resistant</div>
           <h1>Verified carbon reporting you can actually trust.</h1>
           <p>
             EcoTrust connects NGOs, donors and government agencies on one transparent
-            platform — with AI-verified tree plantations, geo-tagged evidence, survival
-            tracking and fraud detection.
+            platform — with AI-verified tree plantations, satellite-backed geo evidence,
+            survival tracking and fraud detection.
           </p>
-          <div className="flex" style={{ gap: '.8rem' }}>
+          <div className="flex" style={{ gap: '.8rem', justifyContent: 'center' }}>
             <Link to="/register" className="btn">Get Started — it's free</Link>
             <Link to="/login" className="btn ghost">Sign In</Link>
           </div>
@@ -53,8 +54,8 @@ export default function Landing() {
         <h2>How it works</h2>
         <div className="grid cols-4">
           <div className="landing-step"><div className="step-n">1</div><b>NGOs onboard</b><p>Register, upload verification documents and get admin-approved.</p></div>
-          <div className="landing-step"><div className="step-n">2</div><b>Capture the field</b><p>Upload GPS-tagged plantation photos as real evidence.</p></div>
-          <div className="landing-step"><div className="step-n">3</div><b>AI verifies</b><p>Our model counts the trees, flags fakes and scores confidence.</p></div>
+          <div className="landing-step"><div className="step-n">2</div><b>Capture the field</b><p>Upload GPS-tagged plantation photos and videos — even offline.</p></div>
+          <div className="landing-step"><div className="step-n">3</div><b>AI verifies</b><p>Our engine counts tree crowns, flags fakes and scores confidence.</p></div>
           <div className="landing-step"><div className="step-n">4</div><b>Donors see impact</b><p>Every contribution maps to verified, surviving trees and CO₂.</p></div>
         </div>
       </section>
@@ -62,12 +63,12 @@ export default function Landing() {
       <section id="features" className="landing-section alt">
         <h2>Built for transparency</h2>
         <div className="grid cols-3">
-          <div className="card"><h3>🤖 AI Verification</h3><p className="muted small">Automatic tree counting and fraud/irrelevant-image detection on every submission.</p></div>
-          <div className="card"><h3>📍 Geo-tagged Evidence</h3><p className="muted small">Interactive maps pin every plantation site with photo proof.</p></div>
-          <div className="card"><h3>🌱 Survival Tracking</h3><p className="muted small">Follow-up monitoring with automated low-survival alerts.</p></div>
-          <div className="card"><h3>💚 Donor Dashboards</h3><p className="muted small">Contribution history mapped to real, verified outcomes.</p></div>
-          <div className="card"><h3>🏅 Trust Scoring</h3><p className="muted small">Every NGO earns a transparent 0–100 credibility score.</p></div>
-          <div className="card"><h3>📈 Reports & Forecasts</h3><p className="muted small">KPI dashboards, AI trend forecasts and PDF/Excel exports.</p></div>
+          <div className="card lift"><h3>🤖 AI Verification</h3><p className="muted small">Automatic tree counting, density heatmaps and fraud/irrelevant-image detection on every submission.</p></div>
+          <div className="card lift"><h3>🛰️ Satellite Evidence</h3><p className="muted small">Interactive satellite maps pin every plantation site with photo proof.</p></div>
+          <div className="card lift"><h3>🌱 Survival Tracking</h3><p className="muted small">Follow-up monitoring, comparative analysis and automated low-survival alerts.</p></div>
+          <div className="card lift"><h3>💚 Donor Dashboards</h3><p className="muted small">Contribution history mapped to real, verified outcomes with milestone updates.</p></div>
+          <div className="card lift"><h3>🏅 Trust Scoring</h3><p className="muted small">Every NGO earns a transparent 0–100 credibility score with a fraud-risk rating and trend.</p></div>
+          <div className="card lift"><h3>📈 Reports &amp; Forecasts</h3><p className="muted small">KPI dashboards, AI trend forecasts, audit logs and PDF/Excel exports.</p></div>
         </div>
       </section>
 

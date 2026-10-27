@@ -70,7 +70,7 @@ export default function DashboardCharts({ role }) {
     return (
       <div className="grid cols-2 mb1">
         <div className="card"><h3>🌳 Trees planted per project</h3><Bar data={treesData} options={{ plugins: { legend: { display: false } } }} /></div>
-        <div className="card"><h3>✅ Verification status of your submissions</h3><Doughnut data={statusData} /></div>
+        <div className="card"><h3>✅ Verification status of your submissions</h3><div style={{ maxWidth: 340, margin: "0 auto" }}><Doughnut data={statusData} /></div></div>
       </div>
     );
   }

@@ -1,6 +1,5 @@
 const express = require('express');
 const User = require('../models/User');
-const Ngo = require('../models/Ngo');
 const { protect, authorize } = require('../middleware/auth');
 const { logAction } = require('../middleware/audit');
 const { notify } = require('../utils/notify');
@@ -8,7 +7,39 @@ const escapeRegex = require('../utils/escapeRegex');
 
 const router = express.Router();
 
-// UC05: Manage user accounts (admin) - list with search/filter
+/* ---------- saved searches (use-case diagram: "User saves searches") ---------- */
+router.get('/me/saved-searches', protect, async (req, res) => {
+  res.json({ savedSearches: req.user.savedSearches || [] });
+});
+
+router.post('/me/saved-searches', protect, async (req, res, next) => {
+  try {
+    const search = (req.body.search || '').trim();
+    const category = (req.body.category || '').trim();
+    if (!search && !category) return res.status(400).json({ message: 'Enter a search term or pick a category first' });
+    const label = (req.body.label || '').trim() || [search, category].filter(Boolean).join(' · ');
+    const list = req.user.savedSearches || [];
+    if (list.some((s) => s.search === search && s.category === category)) {
+      return res.status(409).json({ message: 'This search is already saved' });
+    }
+    if (list.length >= 12) return res.status(400).json({ message: 'You can save up to 12 searches' });
+    list.push({ label, search, category });
+    req.user.savedSearches = list;
+    await req.user.save();
+    await logAction(req, 'SEARCH_SAVE', label);
+    res.status(201).json({ savedSearches: req.user.savedSearches, message: 'Search saved' });
+  } catch (err) { next(err); }
+});
+
+router.delete('/me/saved-searches/:sid', protect, async (req, res, next) => {
+  try {
+    req.user.savedSearches = (req.user.savedSearches || []).filter((s) => String(s._id) !== req.params.sid);
+    await req.user.save();
+    res.json({ savedSearches: req.user.savedSearches, message: 'Saved search removed' });
+  } catch (err) { next(err); }
+});
+
+/* ---------- UC05: Manage user accounts (admin) ---------- */
 router.get('/', protect, authorize('admin'), async (req, res, next) => {
   try {
     const { search, role, status } = req.query;
@@ -40,6 +71,9 @@ router.put('/:id', protect, authorize('admin'), async (req, res, next) => {
       user.role = role;
     }
     if (typeof isActive === 'boolean' && isActive !== user.isActive) {
+      if (!isActive && String(user._id) === String(req.user._id)) {
+        return res.status(400).json({ message: 'You cannot block your own admin account' });
+      }
       changes.push(isActive ? 'unblocked' : 'blocked');
       user.isActive = isActive;
     }

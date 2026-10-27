@@ -1,6 +1,6 @@
 {
   "name": "ecotrust-backend",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "EcoTrust Carbon Footprint Optimizer - REST API",
   "main": "src/server.js",
   "type": "commonjs",
@@ -10,7 +10,9 @@
   "scripts": {
     "start": "node src/server.js",
     "dev": "node --watch src/server.js",
-    "seed": "node src/seed.js"
+    "seed": "node src/seed.js",
+    "test": "node --test \"tests/**/*.test.js\"",
+    "migrate:legacy-users": "node scripts/migrate-legacy-users.js"
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",

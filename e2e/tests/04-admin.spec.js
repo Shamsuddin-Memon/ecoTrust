@@ -35,13 +35,17 @@ test('NGO approvals tab lists pending applications', async ({ page }) => {
 
 test('plantation review shows AI metrics, map and evidence', async ({ page }) => {
   await page.getByRole('button', { name: 'Plantation Review' }).click();
-  const firstRow = page.locator('table.data tbody tr').first();
-  if (await firstRow.isVisible().catch(() => false)) {
-    await firstRow.click();
-    await expect(page.getByText(/Review Submission/i)).toBeVisible();
-    await expect(page.locator('.leaflet-container')).toBeVisible();
-    await expect(page.locator('img.evidence-img')).toBeVisible();
+  // wait for real rows (the table shows a placeholder row while loading)
+  let firstRow = page.locator('table.data tbody tr.clickable').first();
+  if (!(await firstRow.isVisible({ timeout: 8000 }).catch(() => false))) {
+    await page.locator('.filter-bar select').selectOption('');
+    firstRow = page.locator('table.data tbody tr.clickable').first();
   }
+  await expect(firstRow).toBeVisible();
+  await firstRow.click();
+  await expect(page.getByText(/Review Submission/i)).toBeVisible();
+  await expect(page.locator('.leaflet-container').first()).toBeVisible();
+  await expect(page.locator('img.evidence-img').first()).toBeVisible();
 });
 
 test('manage users: search and see the seeded accounts', async ({ page }) => {

@@ -40,6 +40,7 @@ test('field-data upload runs AI verification and shows detected tree count + map
   // choose an approved project (first real option)
   const projectSelect = page.locator('select').first();
   await expect(projectSelect).toBeVisible();
+  await projectSelect.locator('option').nth(1).waitFor({ state: 'attached', timeout: 15000 });
   const optionValues = await projectSelect.locator('option').evaluateAll(
     (opts) => opts.filter((o) => o.value).map((o) => o.value));
   await projectSelect.selectOption(optionValues[0]);
@@ -57,8 +58,8 @@ test('field-data upload runs AI verification and shows detected tree count + map
   // AI result card must appear with a detected tree count
   const result = page.getByTestId('ai-result');
   await expect(result).toBeVisible({ timeout: 60000 });
-  await expect(result.getByText('AI Detected', { exact: false })).toBeVisible();
-  await expect(result.getByText(/Confidence/i)).toBeVisible();
+  await expect(result.locator('.label', { hasText: 'AI Detected' })).toBeVisible();
+  await expect(result.locator('.label', { hasText: 'Confidence' })).toBeVisible();
   // annotated detection image is rendered
   await expect(result.locator('img.evidence-img')).toBeVisible();
 });

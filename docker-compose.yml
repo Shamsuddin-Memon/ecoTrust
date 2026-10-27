@@ -1,3 +1,13 @@
+# EcoTrust Carbon Footprint Optimizer - full stack
+#
+#   cp .env.example .env     # optional: Atlas URI, Google client id, Gmail SMTP
+#   docker compose up --build
+#   open http://localhost:3000
+#
+# Every ${VAR:-default} below is read from the .env file next to this file.
+# Without a .env the stack is fully self-contained (local MongoDB container,
+# Ethereal test inbox, email/password auth).
+
 services:
   mongo:
     image: mongo:7
@@ -5,16 +15,21 @@ services:
     restart: unless-stopped
     volumes:
       - mongo-data:/data/db
-    # expose only if you want to inspect the DB from the host:
     ports:
       - "27017:27017"
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
 
   ai-service:
     build: ./ai-service
     container_name: ecotrust-ai
     restart: unless-stopped
     environment:
-      - AI_ENGINE=auto
+      - AI_ENGINE=${AI_ENGINE:-auto}
     ports:
       - "8001:8001"
 
@@ -23,21 +38,39 @@ services:
     container_name: ecotrust-api
     restart: unless-stopped
     depends_on:
-      - mongo
-      - ai-service
+      mongo:
+        condition: service_healthy
+      ai-service:
+        condition: service_healthy
     environment:
       - PORT=5000
-      - MONGO_URI=mongodb://mongo:27017/ecotrust
+      - NODE_ENV=production
+      # leave MONGO_URI empty in .env to use the bundled mongo container
+      - MONGO_URI=${MONGO_URI:-mongodb://mongo:27017/ecotrust}
       - AI_SERVICE_URL=http://ai-service:8001
       - JWT_SECRET=${JWT_SECRET:-ecotrust-university-demo-secret}
-      - CLIENT_URL=http://localhost:3000
-      - AUTO_VERIFY=true
-      - SEED_ON_START=true
+      - JWT_EXPIRE=${JWT_EXPIRE:-7d}
+      - CLIENT_URL=${CLIENT_URL:-http://localhost:3000}
+      - AUTO_VERIFY=${AUTO_VERIFY:-true}
+      - SEED_ON_START=${SEED_ON_START:-true}
       - GOOGLE_CLIENT_ID=${GOOGLE_CLIENT_ID:-}
+      - GOOGLE_CLIENT_SECRET=${GOOGLE_CLIENT_SECRET:-}
+      # email: EMAIL_* (and SMTP_*) are both understood; empty = Ethereal test inbox
+      - EMAIL_HOST=${EMAIL_HOST:-}
+      - EMAIL_PORT=${EMAIL_PORT:-587}
+      - EMAIL_USER=${EMAIL_USER:-}
+      - EMAIL_PASS=${EMAIL_PASS:-}
+      - MAIL_FROM=${MAIL_FROM:-EcoTrust <no-reply@ecotrust.pk>}
     volumes:
       - uploads:/app/uploads
     ports:
       - "5000:5000"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:5000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 40s
 
   frontend:
     build:
@@ -47,9 +80,15 @@ services:
     container_name: ecotrust-web
     restart: unless-stopped
     depends_on:
-      - backend
+      backend:
+        condition: service_healthy
     ports:
       - "3000:80"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
 
 volumes:
   mongo-data:

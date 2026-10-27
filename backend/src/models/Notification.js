@@ -8,10 +8,12 @@ const notificationSchema = new mongoose.Schema(
     message: { type: String, required: true, maxlength: 500 },
     type: {
       type: String,
-      enum: ['info', 'success', 'warning', 'fraud', 'approval'],
+      enum: ['info', 'success', 'warning', 'fraud', 'approval', 'milestone'],
       default: 'info',
     },
     isRead: { type: Boolean, default: false },
+    emailed: { type: Boolean, default: false }, // multi-channel: an email copy was sent
+    link: { type: String, default: '' },         // optional in-app deep link
   },
   { timestamps: true }
 );

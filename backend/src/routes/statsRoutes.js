@@ -9,6 +9,7 @@ const Setting = require('../models/Setting');
 const { protect, authorize } = require('../middleware/auth');
 const { summarizePlantations } = require('../utils/carbon');
 const { forecastSeries } = require('../utils/forecast');
+const { computeTrustScore, trustTrend } = require('../utils/trustScore');
 
 const router = express.Router();
 
@@ -18,7 +19,7 @@ router.get('/public', async (req, res, next) => {
     const [ngos, projects, plantations, donationAgg] = await Promise.all([
       Ngo.countDocuments({ status: 'approved' }),
       Project.countDocuments({ status: 'approved' }),
-      Plantation.find({ verificationStatus: 'approved' }).select('treeCount survivalRate'),
+      Plantation.find({ verificationStatus: 'approved' }).select('treeCount survivalRate aiTreeCount aliveCount'),
       Donation.aggregate([{ $group: { _id: null, total: { $sum: '$amount' } } }]),
     ]);
     const settings = await Setting.get();
@@ -47,13 +48,16 @@ router.get('/overview', protect, async (req, res, next) => {
     ]);
     const settings = await Setting.get();
     const impact = summarizePlantations(plantations, settings.co2PerTreePerYearKg);
+    const byStatus = (s) => plantations.filter((p) => p.verificationStatus === s).length;
     res.json({
       users,
       ngos,
       projects,
       plantationsSubmitted: plantations.length,
-      plantationsApproved: plantations.filter((p) => p.verificationStatus === 'approved').length,
-      pendingVerifications: plantations.filter((p) => p.verificationStatus === 'pending').length,
+      plantationsApproved: byStatus('approved'),
+      pendingVerifications: byStatus('pending'),
+      mismatches: byStatus('mismatch'),
+      rejected: byStatus('rejected'),
       ...impact,
       donationsTotal: donationAgg[0]?.total || 0,
       donationsCount: donationAgg[0]?.count || 0,
@@ -121,11 +125,61 @@ router.get('/regions', protect, async (req, res, next) => {
     const regions = {};
     for (const p of plantations) {
       const region = (p.ngoId?.location || 'Unknown').split(',')[0].trim();
-      regions[region] = regions[region] || { trees: 0, plantations: 0 };
+      regions[region] = regions[region] || { trees: 0, plantations: 0, survivalRates: [] };
       regions[region].trees += p.treeCount;
       regions[region].plantations += 1;
+      if (p.survivalRate != null) regions[region].survivalRates.push(p.survivalRate);
+    }
+    for (const r of Object.values(regions)) {
+      r.avgSurvival = r.survivalRates.length
+        ? Math.round(r.survivalRates.reduce((a, b) => a + b, 0) / r.survivalRates.length) : null;
+      delete r.survivalRates;
     }
     res.json({ regions });
+  } catch (err) { next(err); }
+});
+
+// Survival tracking: comparative analysis across projects
+router.get('/survival-comparison', protect, async (req, res, next) => {
+  try {
+    const plantations = await Plantation.find({ verificationStatus: 'approved' })
+      .populate('projectId', 'title').populate('ngoId', 'name');
+    const projects = {};
+    for (const p of plantations) {
+      const key = String(p.projectId?._id || 'unknown');
+      projects[key] = projects[key] || {
+        projectId: key, title: p.projectId?.title || 'Unknown', ngo: p.ngoId?.name || '-',
+        planted: 0, alive: 0, tracked: 0, plantations: 0, rates: [],
+      };
+      const row = projects[key];
+      row.planted += p.treeCount;
+      row.plantations += 1;
+      if (p.survivalRate != null) {
+        row.rates.push(p.survivalRate);
+        row.alive += p.aliveCount || 0;
+        row.tracked += p.treeCount;
+      }
+    }
+    const settings = await Setting.get();
+    const rows = Object.values(projects).map((r) => ({
+      ...r,
+      avgSurvival: r.rates.length ? Math.round((r.rates.reduce((a, b) => a + b, 0) / r.rates.length) * 10) / 10 : null,
+      belowThreshold: r.rates.length ? r.rates.some((x) => x < settings.lowSurvivalThreshold) : false,
+      rates: undefined,
+    })).sort((a, b) => (b.avgSurvival ?? -1) - (a.avgSurvival ?? -1));
+    res.json({ projects: rows, threshold: settings.lowSurvivalThreshold });
+  } catch (err) { next(err); }
+});
+
+// Trust score trend for an NGO (scope: "list trust score trends over time")
+router.get('/trust-trend/:ngoId', protect, async (req, res, next) => {
+  try {
+    const months = Math.min(12, Math.max(3, parseInt(req.query.months, 10) || 6));
+    const [trend, current] = await Promise.all([
+      trustTrend(req.params.ngoId, months),
+      computeTrustScore(req.params.ngoId),
+    ]);
+    res.json({ trend, current });
   } catch (err) { next(err); }
 });
 

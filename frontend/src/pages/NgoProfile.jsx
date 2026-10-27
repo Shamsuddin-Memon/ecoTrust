@@ -1,8 +1,11 @@
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import api, { errMsg } from '../api';
+import { Line, GREEN, GREEN_LIGHT } from '../charts';
 
-// Figs 5.12 / 5.13: public NGO profile with trust score breakdown
+const RISK_TEXT = { low: 'Low fraud risk', medium: 'Medium fraud risk', high: 'High fraud risk' };
+
+// Figs 5.12 / 5.13: public NGO profile with trust score breakdown + trend
 export default function NgoProfile() {
   const { id } = useParams();
   const [data, setData] = useState(null);
@@ -13,8 +16,14 @@ export default function NgoProfile() {
   }, [id]);
 
   if (!data) return <div className="page-loading">{error || 'Loading…'}</div>;
-  const { ngo, projects, trust } = data;
+  const { ngo, projects, trust, trend = [] } = data;
   const b = trust.breakdown;
+  const delta = trend.length >= 2 ? trend[trend.length - 1].score - trend[0].score : 0;
+
+  const trendData = {
+    labels: trend.map((t) => t.month),
+    datasets: [{ label: 'Trust score', data: trend.map((t) => t.score), borderColor: GREEN, backgroundColor: GREEN_LIGHT, fill: true, tension: 0.35 }],
+  };
 
   return (
     <>
@@ -23,32 +32,45 @@ export default function NgoProfile() {
           <h1 className="page-title">{ngo.name} {ngo.status === 'approved' && <span className="badge verified">Verified NGO</span>}</h1>
           <p className="page-sub">{ngo.location} · {ngo.contact}</p>
         </div>
+        <span className={`badge ${trust.riskLevel}`} title="Fraud-risk assessment derived from rejected / mismatched submissions and the trust score">{RISK_TEXT[trust.riskLevel]}</span>
       </div>
 
       <div className="grid cols-2 mb1">
         <div className="card">
           <h3>Mission</h3>
           <p className="small">{ngo.mission}</p>
-          <p className="small muted mt1">Partner since {new Date(ngo.createdAt).toLocaleDateString()}</p>
+          <p className="small muted mt1">Partner since {new Date(ngo.createdAt).toLocaleDateString()} · {projects.length} project{projects.length !== 1 ? 's' : ''} · {b.totalPlantations} plantation record{b.totalPlantations !== 1 ? 's' : ''}</p>
+          <h3 className="mt2">📈 Trust score trend (6 months)</h3>
+          {trend.length ? (
+            <>
+              <Line data={trendData} options={{ scales: { y: { min: 0, max: 100 } }, plugins: { legend: { display: false } } }} />
+              <p className="tiny muted mt1">{delta > 0 ? `▲ up ${delta} points` : delta < 0 ? `▼ down ${Math.abs(delta)} points` : 'Stable'} over the period. Recomputed from the NGO's history at the end of each month.</p>
+            </>
+          ) : <p className="muted small">No history yet.</p>}
         </div>
         <div className="card">
           <h3>🏅 Trust Score</h3>
-          <div className="flex" style={{ gap: '1.6rem' }}>
+          <div className="flex start" style={{ gap: '1.6rem' }}>
             <div className="score-ring" style={{ '--pct': trust.score }}>
               <div>{trust.score}<span>/ 100</span></div>
             </div>
             <div className="small" style={{ flex: 1 }}>
               <div className="flex between"><span>Approved projects ({b.approvedProjects})</span><b>{b.projectScore}/25</b></div>
-              <div className="flex between"><span>AI verification accuracy {b.avgAccuracy != null ? `(${b.avgAccuracy}%)` : ''}</span><b>{b.accuracyScore}/35</b></div>
-              <div className="flex between"><span>Verified trees ({b.verifiedTrees.toLocaleString()})</span><b>{b.volumeScore}/20</b></div>
-              <div className="flex between"><span>Survival outcomes {b.avgSurvival != null ? `(${b.avgSurvival}%)` : ''}</span><b>{b.survivalScore}/20</b></div>
-              <p className="muted mt1">Automatically calculated from approved projects, AI verification accuracy and verified tree survival.</p>
+              <div className="meter"><div style={{ width: `${(b.projectScore / 25) * 100}%` }} /></div>
+              <div className="flex between mt1"><span>AI verification accuracy {b.avgAccuracy != null ? `(${b.avgAccuracy}%)` : ''}</span><b>{b.accuracyScore}/35</b></div>
+              <div className="meter"><div style={{ width: `${(b.accuracyScore / 35) * 100}%` }} /></div>
+              <div className="flex between mt1"><span>Verified trees ({b.verifiedTrees.toLocaleString()})</span><b>{b.volumeScore}/20</b></div>
+              <div className="meter"><div style={{ width: `${(b.volumeScore / 20) * 100}%` }} /></div>
+              <div className="flex between mt1"><span>Survival outcomes {b.avgSurvival != null ? `(${b.avgSurvival}%)` : ''}</span><b>{b.survivalScore}/20</b></div>
+              <div className="meter"><div style={{ width: `${(b.survivalScore / 20) * 100}%` }} /></div>
+              <div className="flex between mt1" style={{ color: b.fraudPenalty ? 'var(--danger)' : undefined }}><span>Fraud-risk penalty ({b.fraudFlags} flagged submission{b.fraudFlags !== 1 ? 's' : ''})</span><b>−{b.fraudPenalty}</b></div>
+              <p className="muted mt1">Donor confidence index: automatically calculated from approved projects, AI verification accuracy, verified tree volume, survival outcomes and fraud flags.</p>
             </div>
           </div>
         </div>
       </div>
 
-      <h2 style={{ fontSize: '1.2rem' }} className="mb1">Projects by {ngo.name}</h2>
+      <h2 className="section-title">Projects by {ngo.name}</h2>
       <div className="table-wrap card">
         <table className="data">
           <thead><tr><th>Project</th><th>Category</th><th>Target Funding</th><th>Status</th><th></th></tr></thead>

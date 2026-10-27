@@ -10,11 +10,20 @@ export function AuthProvider({ children }) {
   });
   const [loading, setLoading] = useState(!!localStorage.getItem('ecotrust_token'));
 
+  // Re-validate the stored session on first load. If the user signs in as
+  // somebody else while this request is in flight (e.g. opening /login with
+  // an old token still stored), the stale answer must not overwrite the new
+  // session - so the result is only applied when the token is unchanged.
   useEffect(() => {
-    if (!localStorage.getItem('ecotrust_token')) return;
+    const token = localStorage.getItem('ecotrust_token');
+    if (!token) return;
     api.get('/auth/me')
-      .then((res) => saveUser(res.data.user))
-      .catch(() => logout())
+      .then((res) => {
+        if (localStorage.getItem('ecotrust_token') === token) saveUser(res.data.user);
+      })
+      .catch(() => {
+        if (localStorage.getItem('ecotrust_token') === token) logout();
+      })
       .finally(() => setLoading(false));
   }, []);
 

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import api, { errMsg } from '../api';
+import { useToast } from '../toast';
 
 export default function ResetPassword() {
   const { token } = useParams();
@@ -9,6 +10,7 @@ export default function ResetPassword() {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const navigate = useNavigate();
+  const { toast } = useToast();
 
   async function submit(e) {
     e.preventDefault();
@@ -17,8 +19,8 @@ export default function ResetPassword() {
     setBusy(true);
     try {
       const res = await api.post(`/auth/reset-password/${token}`, { password });
-      alert(res.data.message);
-      navigate('/login');
+      toast(res.data.message, 'success');
+      navigate('/login', { state: { message: res.data.message } });
     } catch (err) {
       setError(errMsg(err));
     } finally { setBusy(false); }

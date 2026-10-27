@@ -28,7 +28,7 @@ test('donation flow shows sample bank details and a visible receipt', async ({ p
   await page.getByRole('button', { name: /I have completed the deposit/i }).click();
   await expect(page.getByRole('heading', { name: /Donation Successful/i })).toBeVisible();
   await expect(page.getByText(/Reference/).first()).toBeVisible();
-  await expect(page.getByText('PKR 7,500')).toBeVisible();
+  await expect(page.getByText('PKR 7,500').first()).toBeVisible();
 
   // toast confirmation is shown to the user
   await expect(page.locator('.toast')).toContainText(/Thank you/i);

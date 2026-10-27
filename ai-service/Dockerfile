@@ -11,7 +11,7 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
 # Optional deep-learning engine (large image, ~3GB extra). Enable with:
-#   docker build --build-arg ENABLE_DEEPFOREST=1 ...
+#   docker compose build --build-arg ENABLE_DEEPFOREST=1 ai-service
 ARG ENABLE_DEEPFOREST=0
 RUN if [ "$ENABLE_DEEPFOREST" = "1" ]; then \
       pip install --no-cache-dir torch torchvision --index-url https://download.pytorch.org/whl/cpu && \
@@ -22,5 +22,10 @@ RUN if [ "$ENABLE_DEEPFOREST" = "1" ]; then \
 COPY features.py detector.py main.py ./
 COPY models/ ./models/
 
+ENV AI_ENGINE=auto
 EXPOSE 8001
+
+HEALTHCHECK --interval=20s --timeout=5s --start-period=20s --retries=5 \
+  CMD python -c "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8001/health', timeout=4).status == 200 else 1)"
+
 CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8001"]

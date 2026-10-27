@@ -3,15 +3,15 @@ import { Link, useNavigate } from 'react-router-dom';
 import api, { errMsg, refreshNotifications } from '../api';
 import { useToast } from '../toast';
 import MapView from '../components/MapView';
+import AiResultPanel from '../components/AiResultPanel';
+import { enqueueSubmission, isNetworkError } from '../offline';
 
 /**
  * Two clearly separated tasks (report Fig 5.5):
  *   1. Create a new plantation project (goes to admin for approval).
- *   2. Upload field-capture data (GPS + photos) to an already-approved
- *      project, which runs AI verification.
- *
- * New projects start as "pending", so field data can only be attached once
- * an admin approves them - the two tasks are therefore separate tabs.
+ *   2. Upload field-capture data (GPS + photos/videos) to an already-approved
+ *      project, which runs AI verification. Works offline: submissions are
+ *      queued locally and synced when connectivity returns.
  */
 export default function StartProject() {
   const [mode, setMode] = useState('new'); // 'new' | 'upload'
@@ -62,7 +62,6 @@ function NewProjectForm({ toast, navigate, onCreated, existing }) {
       const res = await api.post('/projects', form);
       onCreated();
       toast(`Project "${res.data.project.title}" created and sent to admin for approval.`, 'success');
-      // clear feedback + navigate so the user always lands somewhere confirming success
       navigate('/my-projects');
     } catch (err) {
       const msg = errMsg(err);
@@ -72,7 +71,7 @@ function NewProjectForm({ toast, navigate, onCreated, existing }) {
   }
 
   return (
-    <form className="card" onSubmit={submit} style={{ maxWidth: 680 }}>
+    <form className="card" onSubmit={submit} style={{ maxWidth: 700 }}>
       <h3>Project Details</h3>
       {error && <div className="alert error">{error}</div>}
       <div className="field">
@@ -86,6 +85,7 @@ function NewProjectForm({ toast, navigate, onCreated, existing }) {
         <textarea rows={3} maxLength={500} value={form.description}
           onChange={(e) => setForm({ ...form, description: e.target.value })} required
           placeholder="What will this project achieve?" />
+        <div className="hint">{form.description.length}/500</div>
       </div>
       <div className="grid cols-2">
         <div className="field">
@@ -100,7 +100,7 @@ function NewProjectForm({ toast, navigate, onCreated, existing }) {
             onChange={(e) => setForm({ ...form, targetFunding: e.target.value })} required placeholder="500000" />
         </div>
       </div>
-      <div className="alert info">New projects are reviewed by an administrator before they appear to donors. Once approved, upload field data from the <b>Upload Field Data</b> tab.</div>
+      <div className="alert info">ℹ️ New projects are reviewed by an administrator before they appear to donors. Once approved, upload field data from the <b>Upload Field Data</b> tab.</div>
       <button className="btn block" disabled={busy || titleClash}>
         {busy ? 'Creating…' : 'Create Project'}
       </button>
@@ -115,23 +115,47 @@ function UploadDataForm({ toast, navigate, approvedProjects }) {
   const [files, setFiles] = useState([]);
   const [error, setError] = useState('');
   const [result, setResult] = useState(null);
+  const [queued, setQueued] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [online, setOnline] = useState(navigator.onLine);
+
+  useEffect(() => {
+    const on = () => setOnline(true); const off = () => setOnline(false);
+    window.addEventListener('online', on); window.addEventListener('offline', off);
+    return () => { window.removeEventListener('online', on); window.removeEventListener('offline', off); };
+  }, []);
 
   function autoDetectGps() {
     if (!navigator.geolocation) { setError('Geolocation is not supported by this browser'); return; }
     navigator.geolocation.getCurrentPosition(
       (pos) => {
         setField((f) => ({ ...f, latitude: pos.coords.latitude.toFixed(6), longitude: pos.coords.longitude.toFixed(6) }));
-        toast('GPS location detected.', 'info');
+        toast(`GPS location detected (±${Math.round(pos.coords.accuracy)} m).`, 'info');
       },
-      () => setError('Could not auto-detect GPS position. Enter coordinates manually.'));
+      () => setError('Could not auto-detect GPS position. Enter coordinates manually.'),
+      { enableHighAccuracy: true, timeout: 10000 });
+  }
+
+  function validate() {
+    if (!projectId) return 'Select an approved project.';
+    if (!files.length) return 'Attach at least one plantation photo.';
+    if (![...files].some((f) => f.type.startsWith('image/'))) return 'At least one file must be a JPG/PNG photo for the AI to analyse.';
+    return '';
+  }
+
+  async function saveOffline() {
+    const v = validate(); if (v) { setError(v); return; }
+    const project = approvedProjects.find((p) => p._id === projectId);
+    const item = await enqueueSubmission({ projectId, projectTitle: project?.title, ...field, files });
+    setQueued(item);
+    toast('Saved on this device. It will be uploaded and AI-verified automatically when you are back online.', 'info', 6000);
   }
 
   async function submit(e) {
     e.preventDefault();
-    setError(''); setResult(null);
-    if (!projectId) { setError('Select an approved project.'); return; }
-    if (files.length === 0) { setError('Attach at least one plantation photo.'); return; }
+    setError(''); setResult(null); setQueued(null);
+    const v = validate(); if (v) { setError(v); return; }
+    if (!navigator.onLine) { await saveOffline(); return; }
     setBusy(true);
     try {
       const fd = new FormData();
@@ -147,15 +171,19 @@ function UploadDataForm({ toast, navigate, approvedProjects }) {
       toast(res.data.message, bad ? 'error' : 'success', 6000);
       refreshNotifications();
     } catch (err) {
-      const msg = errMsg(err);
-      setError(msg);
-      toast(msg, 'error');
+      if (isNetworkError(err)) {
+        await saveOffline();
+      } else {
+        const msg = errMsg(err);
+        setError(msg);
+        toast(msg, 'error');
+      }
     } finally { setBusy(false); }
   }
 
   if (approvedProjects.length === 0) {
     return (
-      <div className="card" style={{ maxWidth: 680 }}>
+      <div className="card" style={{ maxWidth: 700 }}>
         <h3>No approved projects yet</h3>
         <p className="muted">You need an admin-approved project before uploading field data. Create one from the <b>Create New Project</b> tab and wait for approval.</p>
         <Link to="/my-projects" className="btn ghost mt1">Go to My Projects</Link>
@@ -167,57 +195,50 @@ function UploadDataForm({ toast, navigate, approvedProjects }) {
   const lng = parseFloat(field.longitude);
   const validCoords = !Number.isNaN(lat) && lat >= -90 && lat <= 90
     && !Number.isNaN(lng) && lng >= -180 && lng <= 180;
+  const fileList = [...files];
+  const photoCount = fileList.filter((f) => f.type.startsWith('image/')).length;
+  const videoCount = fileList.length - photoCount;
 
   return (
     <>
-      {error && <div className="alert error">{error}</div>}
+      {error && <div className="alert error">⚠️ {error}</div>}
+      {!online && <div className="offline-banner">📴 You are offline. Field data you submit now is saved on this device and synced automatically later.</div>}
 
       {busy && (
         <div className="card mb1 ai-analyzing">
           <div className="spinner" />
           <div>
             <b>🤖 Analyzing image with the AI verification engine…</b>
-            <p className="small muted">Detecting and counting trees, checking the image is a real plantation site, and scoring confidence.</p>
+            <p className="small muted">Checking the image is a real plantation site, segmenting vegetation, counting tree crowns and scoring confidence.</p>
+            <div className="ai-steps"><span>Relevance classifier</span><span>Vegetation segmentation</span><span>Crown detection</span><span>Rule engine</span></div>
           </div>
         </div>
       )}
 
-      {result && !busy && (
-        <div className="card mb1" data-testid="ai-result" style={{ borderColor: result.aiVerified ? 'var(--green-500)' : 'var(--line)' }}>
-          <div className="flex between">
-            <h3>🤖 AI Verification Result</h3>
-            <span className={`badge ${result.verificationStatus}`}>{result.verificationStatus}</span>
-          </div>
-          <div className="grid cols-4 mt1">
-            <div className="stat-card"><div className="label">Reported</div><div className="value">{result.treeCount}</div></div>
-            <div className="stat-card"><div className="label">AI Detected 🌳</div><div className="value">{result.aiTreeCount ?? '—'}</div></div>
-            <div className="stat-card"><div className="label">Confidence</div><div className="value">{result.confidenceScore != null ? `${Math.round(result.confidenceScore * 100)}%` : '—'}</div></div>
-            <div className="stat-card"><div className="label">Vegetation</div><div className="value">{result.vegetationCoverage != null ? `${Math.round(result.vegetationCoverage * 100)}%` : '—'}</div></div>
-          </div>
-          <p className="small mt1">{result.aiMessage}</p>
-          <div className="grid cols-2 mt1">
-            {result.annotatedImageUrl && (
-              <div>
-                <div className="small muted mb1">AI-detected trees (highlighted):</div>
-                <img src={result.annotatedImageUrl} alt="AI detection overlay" className="evidence-img" />
-              </div>
-            )}
-            {validCoords && (
-              <div>
-                <div className="small muted mb1">Plantation location:</div>
-                <MapView key={`${lat},${lng}`} height={240} markers={[{ lat, lng, label: `${result.treeCount} trees reported` }]} />
-              </div>
-            )}
-          </div>
+      {queued && !busy && (
+        <div className="card mb1 accent">
+          <h3>📴 Saved offline</h3>
+          <p className="small">Your field capture for <b>{queued.projectTitle}</b> ({queued.treeCount} trees, {queued.files.length} file{queued.files.length > 1 ? 's' : ''}) is stored on this device.
+            It will be uploaded and verified by the AI as soon as you are back online - or press <b>Sync now</b> in the top bar.</p>
           <div className="flex mt1">
-            <button className="btn ghost small" onClick={() => setResult(null)}>Upload another</button>
+            <button className="btn ghost small" onClick={() => setQueued(null)}>Capture another site</button>
             <button className="btn small" onClick={() => navigate('/my-projects')}>Go to My Projects</button>
           </div>
         </div>
       )}
 
-      {!result && !busy && (
-        <form className="card" onSubmit={submit} style={{ maxWidth: 680 }}>
+      {result && !busy && (
+        <AiResultPanel plantation={result}>
+          <div className="flex mt1 wrap">
+            <button className="btn ghost small" onClick={() => setResult(null)}>Upload another</button>
+            <button className="btn small" onClick={() => navigate('/my-projects')}>Go to My Projects</button>
+            {result.verificationStatus === 'mismatch' && <span className="small muted">You can re-upload corrected evidence for this record from My Projects.</span>}
+          </div>
+        </AiResultPanel>
+      )}
+
+      {!result && !queued && !busy && (
+        <form className="card" onSubmit={submit} style={{ maxWidth: 700 }}>
           <h3>Field Capture Data</h3>
           <div className="field">
             <label>Approved Project</label>
@@ -229,32 +250,42 @@ function UploadDataForm({ toast, navigate, approvedProjects }) {
           <div className="grid cols-2">
             <div className="field">
               <label>Total Trees Planted</label>
-              <input type="number" min={1} value={field.treeCount}
+              <input type="number" min={1} step={1} value={field.treeCount}
                 onChange={(e) => setField({ ...field, treeCount: e.target.value })} required placeholder="e.g. 700" />
+              <div className="hint">The AI count must agree with this number within the admin tolerance.</div>
             </div>
             <div className="field">
               <label>GPS Coordinates</label>
               <div className="flex">
-                <input value={field.latitude} onChange={(e) => setField({ ...field, latitude: e.target.value })} placeholder="Latitude" required />
-                <input value={field.longitude} onChange={(e) => setField({ ...field, longitude: e.target.value })} placeholder="Longitude" required />
+                <input value={field.latitude} onChange={(e) => setField({ ...field, latitude: e.target.value })} placeholder="Latitude" required inputMode="decimal" />
+                <input value={field.longitude} onChange={(e) => setField({ ...field, longitude: e.target.value })} placeholder="Longitude" required inputMode="decimal" />
               </div>
               <button type="button" className="btn ghost small mt1" onClick={autoDetectGps}>📍 Auto-Detect via GPS</button>
             </div>
           </div>
           {validCoords && (
             <div className="field">
-              <label>Location preview</label>
+              <label>Location preview (satellite)</label>
               <MapView key={`${lat},${lng}`} height={220} markers={[{ lat, lng, label: 'Plantation site' }]} />
             </div>
           )}
           <div className="field">
-            <label>Photographic Evidence</label>
-            <input type="file" multiple accept=".jpg,.jpeg,.png" onChange={(e) => setFiles(e.target.files)} />
-            <div className="hint">Up to 10 JPG/PNG images. The first image is analyzed by the AI verification engine.</div>
+            <label>Photographic / Video Evidence</label>
+            <input type="file" multiple accept=".jpg,.jpeg,.png,.webp,.mp4,.webm,.mov" onChange={(e) => setFiles(e.target.files)} />
+            <div className="hint">Up to 10 files: aerial/drone JPG or PNG photos (the first photo is analysed by the AI) and optional MP4/WEBM site videos.</div>
+            {fileList.length > 0 && (
+              <div className="chips mt1">
+                {fileList.slice(0, 10).map((f, i) => <span key={i} className="chip">{f.type.startsWith('video/') ? '🎬' : '🖼️'} {f.name} <span className="muted">({(f.size / 1048576).toFixed(1)} MB)</span></span>)}
+                <span className="chip active">{photoCount} photo{photoCount !== 1 ? 's' : ''}{videoCount ? ` · ${videoCount} video${videoCount > 1 ? 's' : ''}` : ''}</span>
+              </div>
+            )}
           </div>
-          <button className="btn block" disabled={busy}>
-            {busy ? 'Submitting…' : '🤖 Submit &amp; Run AI Verification'}
-          </button>
+          <div className="flex wrap">
+            <button className="btn" disabled={busy} style={{ flex: 1 }}>
+              {busy ? 'Submitting…' : online ? '🤖 Submit & Run AI Verification' : '📴 Save offline'}
+            </button>
+            {online && <button type="button" className="btn neutral" onClick={saveOffline} title="Store on this device and sync later">Save for later</button>}
+          </div>
         </form>
       )}
     </>

@@ -29,3 +29,14 @@ mongo-data/
 # OS / editor
 .DS_Store
 Thumbs.db
+
+# AI service local tooling
+ai-service/.venv/
+.pytest_cache/
+ai-service/tests/__pycache__/
+
+# local spec copy
+*.pdf
+
+# thesis / documentation sources (kept out of the code repo)
+2212414_*/
