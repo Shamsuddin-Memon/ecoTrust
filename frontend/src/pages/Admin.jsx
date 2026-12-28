@@ -15,7 +15,8 @@ export default function Admin() {
   const { toast } = useToast();
   const onMsg = (m) => toast(m, 'success');
   const onErr = (m) => toast(m, 'error');
-  const setTab = (t) => { setTabState(t); setParams(t === TABS[0] ? {} : { tab: t }, { replace: true }); };
+  const setTab = (t, extra = {}) => { setTabState(t); setParams(t === TABS[0] ? {} : { tab: t, ...extra }, { replace: true }); };
+  const inspectUser = (email) => setTab('Audit Logs', { user: email });
 
   return (
     <>
@@ -29,8 +30,8 @@ export default function Admin() {
       {tab === 'NGO Approvals' && <NgoApprovals onMsg={onMsg} onErr={onErr} />}
       {tab === 'Project Approvals' && <ProjectApprovals onMsg={onMsg} onErr={onErr} />}
       {tab === 'Plantation Review' && <PlantationReview onMsg={onMsg} onErr={onErr} />}
-      {tab === 'Manage Users' && <ManageUsers onMsg={onMsg} onErr={onErr} />}
-      {tab === 'Audit Logs' && <AuditLogs onErr={onErr} />}
+      {tab === 'Manage Users' && <ManageUsers onMsg={onMsg} onErr={onErr} onInspectUser={inspectUser} />}
+      {tab === 'Audit Logs' && <AuditLogs initialUser={params.get('user') || ''} onMsg={onMsg} onErr={onErr} />}
       {tab === 'Verification Rules' && <Rules onMsg={onMsg} onErr={onErr} />}
       {tab === 'System Health' && <SystemHealth />}
     </>
@@ -324,6 +325,17 @@ function PlantationReview({ onMsg, onErr }) {
                 </>
               )}
 
+              {selected.revisions?.length > 0 && (
+                <div className="mt1">
+                  <b className="small">Revision history ({selected.revisions.length} previous upload{selected.revisions.length > 1 ? 's' : ''})</b>
+                  {selected.revisions.map((r, i) => (
+                    <div className="revision" key={i}>
+                      {new Date(r.createdAt).toLocaleString()} — reported {r.treeCount}, AI {r.aiTreeCount ?? '—'} · <span className={`badge ${r.verificationStatus}`}>{r.verificationStatus}</span>
+                      {r.reviewNote && <div className="tiny muted">note: {r.reviewNote}</div>}
+                    </div>
+                  ))}
+                </div>
+              )}
               {selected.verificationStatus !== 'approved' && (
                 <div className="mt1">
                   <div className="field">
@@ -352,7 +364,7 @@ function PlantationReview({ onMsg, onErr }) {
 }
 
 /* ---------------- users (Fig 5.6) ---------------- */
-function ManageUsers({ onMsg, onErr }) {
+function ManageUsers({ onMsg, onErr, onInspectUser }) {
   const [users, setUsers] = useState([]);
   const [search, setSearch] = useState('');
   const [role, setRole] = useState('');
@@ -399,7 +411,7 @@ function ManageUsers({ onMsg, onErr }) {
       </div>
       <div className="table-wrap card">
         <table className="data">
-          <thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Status</th><th>Joined</th><th>Actions</th></tr></thead>
+          <thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Status</th><th>Joined</th><th>Last Login</th><th>Actions</th></tr></thead>
           <tbody>
             {users.map((u) => (
               <tr key={u._id}>
@@ -414,8 +426,12 @@ function ManageUsers({ onMsg, onErr }) {
                 </td>
                 <td><span className={`badge ${u.isActive ? 'success' : 'rejected'}`}>{u.isActive ? 'Active' : 'Blocked'}</span></td>
                 <td>{new Date(u.createdAt).toLocaleDateString()}</td>
+                <td className="small muted">{u.lastLoginAt ? new Date(u.lastLoginAt).toLocaleString() : '—'}</td>
                 <td>
-                  <div className="flex">
+                  <div className="flex wrap" style={{ gap: '.35rem' }}>
+                    <button className="btn small ghost" onClick={() => onInspectUser(u.email)} title="View this user's activity logs">
+                      Activity
+                    </button>
                     <button className="btn small warn" onClick={() => update(u._id, { isActive: !u.isActive })}>
                       {u.isActive ? 'Block' : 'Unblock'}
                     </button>
@@ -432,23 +448,30 @@ function ManageUsers({ onMsg, onErr }) {
 }
 
 /* ---------------- audit logs (Sprint 10) ---------------- */
-function AuditLogs({ onErr }) {
+function AuditLogs({ initialUser = '', onMsg, onErr }) {
   const [logs, setLogs] = useState([]);
+  const [total, setTotal] = useState(0);
   const [actions, setActions] = useState([]);
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = useState(initialUser);
   const [action, setAction] = useState('');
   const [role, setRole] = useState('');
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
 
+  useEffect(() => {
+    setSearch(initialUser);
+  }, [initialUser]);
+
   const params = { search, action, role, from, to: to ? `${to}T23:59:59` : '' };
+  const hasFilters = Boolean(search || action || role || from || to);
 
   useEffect(() => {
     const t = setTimeout(() => {
       api.get('/admin/audit-logs', { params }).then((r) => {
         setLogs(r.data.logs);
+        setTotal(r.data.total ?? r.data.logs.length);
         setActions(r.data.actions);
-      });
+      }).catch((err) => onErr(errMsg(err)));
     }, 250);
     return () => clearTimeout(t);
   }, [search, action, role, from, to]);
@@ -460,7 +483,12 @@ function AuditLogs({ onErr }) {
       const a = document.createElement('a');
       a.href = url; a.download = `ecotrust-audit-${new Date().toISOString().slice(0, 10)}.${format}`; a.click();
       URL.revokeObjectURL(url);
+      onMsg(`Audit logs exported as ${format.toUpperCase()}.`);
     } catch (err) { onErr(errMsg(err)); }
+  }
+
+  function clearFilters() {
+    setSearch(''); setAction(''); setRole(''); setFrom(''); setTo('');
   }
 
   return (
@@ -476,11 +504,17 @@ function AuditLogs({ onErr }) {
         </select>
         <input type="date" value={from} onChange={(e) => setFrom(e.target.value)} title="From" />
         <input type="date" value={to} onChange={(e) => setTo(e.target.value)} title="To" />
+        {hasFilters && <button className="btn neutral small" onClick={clearFilters}>Clear</button>}
         <span style={{ flex: 1 }} />
         <button className="btn ghost small" onClick={() => exportLogs('csv')}>⬇ Export CSV</button>
         <button className="btn ghost small" onClick={() => exportLogs('json')}>⬇ Export JSON</button>
       </div>
-      <p className="small muted mb1">Timestamped, searchable compliance trail. Exports are compatible with external audit systems (CSV / JSON).</p>
+      <div className="flex between wrap mb1">
+        <p className="small muted" style={{ margin: 0 }}>Timestamped, searchable compliance trail. Exports are compatible with external audit systems (CSV / JSON).</p>
+        <span className="small muted">
+          {total > logs.length ? `Showing ${logs.length} of ${total}` : `${logs.length}`} entr{logs.length === 1 ? 'y' : 'ies'}
+        </span>
+      </div>
       <div className="table-wrap card">
         <table className="data">
           <thead><tr><th>Timestamp</th><th>User</th><th>Role</th><th>Action</th><th>Details</th><th>IP</th></tr></thead>
@@ -490,8 +524,11 @@ function AuditLogs({ onErr }) {
                 <td className="mono">{new Date(l.createdAt).toLocaleString()}</td>
                 <td>{l.userEmail}</td>
                 <td><span className="badge neutral">{l.role}</span></td>
-                <td><span className={`badge ${/REJECT|FRAUD|DELETE|ESCALATE/.test(l.action) ? 'warning' : 'info'}`}>{l.action}</span></td>
-                <td className="small muted">{l.details}</td>
+                <td><span className={`badge ${/REJECT|FRAUD|DELETE|ESCALATE|FAILED|BLOCKED/.test(l.action) ? 'warning' : 'info'}`}>{l.action}</span></td>
+                <td className="small muted">
+                  {l.details}
+                  {(l.method || l.path) && <div className="tiny mono muted">{l.method} {l.path}</div>}
+                </td>
                 <td className="mono muted">{l.ip}</td>
               </tr>
             ))}

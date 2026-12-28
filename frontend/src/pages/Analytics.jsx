@@ -10,6 +10,7 @@ export default function Analytics() {
   const [regions, setRegions] = useState(null);
   const [forecast, setForecast] = useState(null);
   const [survival, setSurvival] = useState(null);
+  const [forecastMetric, setForecastMetric] = useState('trees');
   const [exporting, setExporting] = useState('');
   const { toast } = useToast();
 
@@ -33,6 +34,43 @@ export default function Analytics() {
       URL.revokeObjectURL(url);
       toast(`${kind.toUpperCase()} report downloaded.`, 'success');
     } catch (err) { toast(errMsg(err), 'error'); } finally { setExporting(''); }
+  }
+
+  async function shareReport() {
+    if (!overview) return;
+    const summary =
+      `EcoTrust Environmental Impact Summary\n` +
+      `• Trees planted: ${overview.treesPlanted.toLocaleString()} (${overview.treesVerified.toLocaleString()} AI-verified)\n` +
+      `• Avg survival: ${overview.avgSurvival != null ? `${overview.avgSurvival}%` : '—'}\n` +
+      `• CO₂ offset: ${overview.co2Tonnes} t/yr\n` +
+      `• Donations: PKR ${overview.donationsTotal.toLocaleString()} (${overview.donationsCount} contributions)\n` +
+      `${window.location.href}`;
+    try {
+      if (navigator.share) {
+        await navigator.share({ title: 'EcoTrust Impact Report', text: summary, url: window.location.href });
+        toast('Report shared.', 'success');
+        return;
+      }
+    } catch (err) {
+      if (err?.name === 'AbortError') return;
+    }
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(summary);
+      } else {
+        const ta = document.createElement('textarea');
+        ta.value = summary;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+      }
+      toast('Report summary and link copied to clipboard.', 'success');
+    } catch {
+      toast('Could not copy report summary.', 'error');
+    }
   }
 
   if (!overview || !series) return <div className="page-loading">Loading analytics…</div>;
@@ -80,20 +118,22 @@ export default function Analytics() {
     }],
   };
 
-  // AI trend forecast: solid history + dashed projected line
+  // AI trend forecast: solid history + dashed projected line (trees or donations)
   let forecastData = null;
   let forecastNote = '';
-  if (forecast && forecast.trees) {
-    const hist = forecast.trees.history;
-    const proj = forecast.trees.forecast;
+  const activeForecast = forecast && forecast[forecastMetric];
+  if (activeForecast) {
+    const hist = activeForecast.history;
+    const proj = activeForecast.forecast;
     const labels = [...hist.map((h) => h.month), ...proj.map((p) => p.month)];
     const histValues = hist.map((h) => h.value);
     const lastHist = histValues[histValues.length - 1] ?? null;
+    const actualLabel = forecastMetric === 'trees' ? 'Trees planted (actual)' : 'Donations (PKR, actual)';
     forecastData = {
       labels,
       datasets: [
         {
-          label: 'Trees planted (actual)',
+          label: actualLabel,
           data: [...histValues, ...proj.map(() => null)],
           borderColor: GREEN, backgroundColor: GREEN_LIGHT, fill: true, tension: 0.35,
         },
@@ -104,8 +144,8 @@ export default function Analytics() {
         },
       ],
     };
-    forecastNote = forecast.trees.slope > 0
-      ? `Trend is rising (~${forecast.trees.monthlyGrowth}% / month). Projected next ${proj.length} months shown dashed.`
+    forecastNote = activeForecast.slope > 0
+      ? `Trend is rising (~${activeForecast.monthlyGrowth}% / month). Projected next ${proj.length} months shown dashed.`
       : `Projected next ${proj.length} months shown dashed (least-squares trend blended with the recent average).`;
   }
 
@@ -118,7 +158,8 @@ export default function Analytics() {
           <h1 className="page-title">📈 Reporting &amp; Analytics</h1>
           <p className="page-sub">Transparency dashboard with verified impact metrics for all stakeholders.</p>
         </div>
-        <div className="flex">
+        <div className="flex wrap">
+          <button className="btn ghost" onClick={shareReport}>🔗 Share</button>
           <button className="btn ghost" onClick={() => download('pdf')} disabled={!!exporting}>{exporting === 'pdf' ? 'Preparing…' : '⬇ Export PDF'}</button>
           <button className="btn ghost" onClick={() => download('xlsx')} disabled={!!exporting}>{exporting === 'xlsx' ? 'Preparing…' : '⬇ Export Excel'}</button>
         </div>
@@ -139,7 +180,13 @@ export default function Analytics() {
 
       {forecastData && (
         <div className="card mb1">
-          <h3>🔮 AI Trend Forecast — Trees Planted</h3>
+          <div className="flex between wrap">
+            <h3>🔮 AI Trend Forecast — {forecastMetric === 'trees' ? 'Trees Planted' : 'Donations (PKR)'}</h3>
+            <div className="tabs sub" style={{ marginBottom: 0 }}>
+              <button className={forecastMetric === 'trees' ? 'active' : ''} onClick={() => setForecastMetric('trees')}>Trees</button>
+              <button className={forecastMetric === 'donations' ? 'active' : ''} onClick={() => setForecastMetric('donations')}>Donations</button>
+            </div>
+          </div>
           <p className="small muted">{forecastNote}</p>
           <Line data={forecastData} options={{ plugins: { legend: { position: 'bottom' } } }} />
         </div>

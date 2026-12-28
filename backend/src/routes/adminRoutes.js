@@ -41,9 +41,12 @@ function buildAuditFilter({ search, action, role, from, to }) {
 router.get('/audit-logs', async (req, res, next) => {
   try {
     const filter = buildAuditFilter(req.query);
-    const logs = await AuditLog.find(filter).sort('-createdAt').limit(300);
-    const actions = await AuditLog.distinct('action');
-    res.json({ logs, actions });
+    const [logs, total, actions] = await Promise.all([
+      AuditLog.find(filter).sort('-createdAt').limit(300),
+      AuditLog.countDocuments(filter),
+      AuditLog.distinct('action'),
+    ]);
+    res.json({ logs, total, actions });
   } catch (err) { next(err); }
 });
 

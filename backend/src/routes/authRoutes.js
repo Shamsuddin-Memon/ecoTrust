@@ -82,16 +82,31 @@ router.get('/verify/:token', async (req, res, next) => {
 router.post('/login', async (req, res, next) => {
   try {
     const { email, password } = req.body;
-    const user = await User.findOne({ email: (email || '').toLowerCase() });
+    const attemptedEmail = (email || '').trim().toLowerCase().slice(0, 255);
+    const user = await User.findOne({ email: attemptedEmail });
     if (!user || !user.password || !(await bcrypt.compare(password || '', user.password))) {
+      await logAction(
+        req,
+        'LOGIN_FAILED',
+        `Failed login attempt${attemptedEmail ? ` for ${attemptedEmail}` : ''}`,
+        { user: user ? user._id : undefined, userEmail: attemptedEmail || 'anonymous', role: user ? user.role : 'guest' }
+      );
       return res.status(401).json({ message: 'Invalid email or password' });
     }
     if (!user.isActive) {
+      await logAction(
+        req,
+        'LOGIN_BLOCKED',
+        'Blocked account attempted to sign in',
+        { user: user._id, userEmail: user.email, role: user.role }
+      );
       return res.status(403).json({ message: 'This account has been blocked by an administrator' });
     }
     if (!user.isVerified) {
       return res.status(403).json({ message: 'Please verify your email before signing in' });
     }
+    user.lastLoginAt = new Date();
+    await user.save();
     req.user = user;
     await logAction(req, 'LOGIN', `Signed in as ${user.role}`);
     res.json({ token: signToken(user), user: await userPayload(user) });
@@ -118,15 +133,25 @@ router.post('/google', async (req, res, next) => {
         googleId: info.sub,
         avatar: info.picture || '',
         isVerified: true, // Google accounts are pre-verified
+        lastLoginAt: new Date(),
       });
-    } else if (!user.googleId) {
-      user.googleId = info.sub;
-      if (!user.avatar) user.avatar = info.picture || '';
-      user.isVerified = true;
+    } else {
+      if (!user.isActive) {
+        await logAction(
+          req,
+          'LOGIN_BLOCKED',
+          'Blocked account attempted Google sign-in',
+          { user: user._id, userEmail: user.email, role: user.role }
+        );
+        return res.status(403).json({ message: 'This account has been blocked by an administrator' });
+      }
+      if (!user.googleId) {
+        user.googleId = info.sub;
+        if (!user.avatar) user.avatar = info.picture || '';
+        user.isVerified = true;
+      }
+      user.lastLoginAt = new Date();
       await user.save();
-    }
-    if (!user.isActive) {
-      return res.status(403).json({ message: 'This account has been blocked by an administrator' });
     }
     req.user = user;
     await logAction(req, 'LOGIN_GOOGLE', 'Signed in with Google');
